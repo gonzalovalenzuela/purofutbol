@@ -47,6 +47,8 @@ pub struct Player {
     local: String,
     #[cfg(windows)]
     surface: Option<win32::Surface>,
+    #[cfg(not(windows))]
+    reported: bool,
 }
 
 impl Player {
@@ -54,13 +56,32 @@ impl Player {
         Self::start(playback, title, None)
     }
 
-    #[cfg(windows)]
     pub fn open_embedded(
         playback: &Playback,
         title: &str,
         bounds: VideoBounds,
     ) -> net::Result<Self> {
         Self::start(playback, title, Some(bounds))
+    }
+
+    #[cfg(not(windows))]
+    pub fn place_embedded<P>(&mut self, _parent: &P, _bounds: VideoBounds) -> net::Result<bool> {
+        let visible = self.progress.lock().unwrap().clock.is_some();
+        if !visible && self.started.elapsed() >= STALL {
+            return Err("FFplay no presentó video".into());
+        }
+        if visible && !self.reported {
+            self.reported = true;
+            resolve::record(
+                &self.embed,
+                "ffplay",
+                &self.local,
+                None,
+                self.started,
+                "video en ventana propia",
+            );
+        }
+        Ok(visible)
     }
 
     #[cfg(windows)]
@@ -96,12 +117,7 @@ impl Player {
         let local = relay.register(playback)?;
         let referer = &playback.access.referer;
         let headers = format!("Referer: {referer}\r\nUser-Agent: {}\r\n", net::DESKTOP_UA);
-        let packaged_player = std::env::current_exe()
-            .ok()
-            .and_then(|app| app.parent().map(|folder| folder.join("ffplay.exe")));
-        let mut command = packaged_player
-            .filter(|path| path.is_file())
-            .map_or_else(|| Command::new("ffplay"), Command::new);
+        let mut command = ffplay_path().map_or_else(|| Command::new("ffplay"), Command::new);
         command.args([
             "-hide_banner",
             "-loglevel",
@@ -131,6 +147,14 @@ impl Player {
             command.args(["-allowed_extensions", "ALL", "-extension_picky", "0"]);
         } else {
             command.args(["-reconnect_at_eof", "1", "-f", "mpegts"]);
+        }
+        #[cfg(not(windows))]
+        if let Some(bounds) = embedded {
+            command
+                .arg("-x")
+                .arg(bounds.width.to_string())
+                .arg("-y")
+                .arg(bounds.height.to_string());
         }
         #[cfg(windows)]
         {
@@ -208,6 +232,8 @@ impl Player {
             local,
             #[cfg(windows)]
             surface: embedded.map(|_| win32::Surface::new(title)),
+            #[cfg(not(windows))]
+            reported: false,
         })
     }
 
@@ -247,4 +273,28 @@ impl Drop for Player {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+fn ffplay_path() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let name = if cfg!(windows) {
+        "ffplay.exe"
+    } else {
+        "ffplay"
+    };
+    let mut candidates = Vec::new();
+    if let Some(folder) = std::env::current_exe()
+        .ok()
+        .and_then(|app| app.parent().map(PathBuf::from))
+    {
+        candidates.push(folder.join(name));
+        if cfg!(target_os = "macos") {
+            candidates.push(folder.join("../Resources/player").join(name));
+        }
+    }
+    if cfg!(target_os = "macos") {
+        candidates.push(PathBuf::from("/opt/homebrew/bin/ffplay"));
+        candidates.push(PathBuf::from("/usr/local/bin/ffplay"));
+    }
+    candidates.into_iter().find(|path| path.is_file())
 }

@@ -43,6 +43,19 @@ wsl --exec sh ./native/installer/build-ffplay.sh ./release/native/player
 
 La compilación genera `PuroFutbol-Setup-x64.exe`, `PuroFutbol-FFplay-fuentes.tar` y sus archivos SHA-256 en `release/native/`. Publica el archivo con las fuentes de FFplay en la misma versión que el instalador. La descarga para instalar PuroFútbol es el archivo `.exe`. Si NSIS está en otra carpeta, puedes indicar la ubicación de `makensis.exe` con `-MakeNsis`.
 
+## Compilar la aplicación de macOS
+
+El workflow `.github/workflows/macos.yml` compila la app en GitHub Actions para Apple Silicon (`arm64`) e Intel (`x86_64`) y deja `PuroFutbol-macOS-<arquitectura>.dmg` como artefacto. Al publicar un tag `v*` también lo adjunta a la versión.
+
+Para compilar en un Mac con macOS 11 o posterior necesitas Rust, las Command Line Tools de Xcode (`xcode-select --install`), `cmake` y `pkg-config`:
+
+```sh
+sh native/installer/build-ffplay-macos.sh release/native/player
+sh native/installer/package-macos.sh release/native/player
+```
+
+El resultado queda en `release/native/`. En macOS el reproductor web usa WKWebView dentro de la app y FFplay abre su propia ventana. La app lleva una firma ad hoc sin notarizar, así que la primera vez ábrela con clic derecho y **Abrir**, o ejecuta `xattr -dr com.apple.quarantine "/Applications/PuroFútbol.app"`.
+
 ## Guía web
 
 La guía web instalable requiere Node.js 24 o posterior.

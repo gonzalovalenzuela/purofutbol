@@ -211,3 +211,123 @@ mod windows {
 
 #[cfg(windows)]
 pub use windows::WebPlayer;
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::*;
+    use raw_window_handle::HasWindowHandle;
+    use std::{cell::Cell, rc::Rc, time::Instant};
+    use wry::{
+        NewWindowResponse, PageLoadEvent, Rect, WebView, WebViewBuilder,
+        dpi::{PhysicalPosition, PhysicalSize},
+    };
+
+    pub struct WebPlayer {
+        view: WebView,
+        bounds: VideoBounds,
+    }
+
+    impl WebPlayer {
+        pub fn open(
+            url: &Url,
+            parent: &impl HasWindowHandle,
+            bounds: VideoBounds,
+            ctx: &eframe::egui::Context,
+            _fullscreen: Rc<Cell<bool>>,
+        ) -> net::Result<Self> {
+            if !resolve::webview_permitted(url) {
+                return Err("Reproductor web fuera de la configuración".into());
+            }
+            let loaded = Rc::new(Cell::new(false));
+            let repaint = ctx.clone();
+            let origin = url.origin();
+            let embed = url.clone();
+            let started = Instant::now();
+            let view = WebViewBuilder::new()
+                .with_bounds(native_bounds(bounds))
+                .with_background_color((8, 15, 31, 255))
+                .with_autoplay(true)
+                .with_devtools(false)
+                .with_clipboard(false)
+                .with_navigation_handler(move |location| {
+                    Url::parse(&location)
+                        .is_ok_and(|url| net::valid_https(&url) && url.origin() == origin)
+                })
+                .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                .with_download_started_handler(|_, _| false)
+                .with_drag_drop_handler(|_| true)
+                .with_on_page_load_handler(move |event, address| {
+                    if matches!(event, PageLoadEvent::Finished) && !loaded.replace(true) {
+                        resolve::record(
+                            embed.as_str(),
+                            "WKWebView",
+                            &address,
+                            None,
+                            started,
+                            "reproductor integrado",
+                        );
+                        repaint.request_repaint();
+                    }
+                })
+                .with_url(url.as_str())
+                .build_as_child(parent)
+                .map_err(|error| format!("No se pudo iniciar el reproductor web. {error}"))?;
+            Ok(Self { view, bounds })
+        }
+
+        pub fn error(&self) -> Option<String> {
+            None
+        }
+
+        pub fn resize(&mut self, bounds: VideoBounds) -> net::Result<()> {
+            if bounds != self.bounds {
+                self.view
+                    .set_bounds(native_bounds(bounds))
+                    .map_err(|error| error.to_string())?;
+                self.bounds = bounds;
+            }
+            Ok(())
+        }
+    }
+
+    fn native_bounds(bounds: VideoBounds) -> Rect {
+        Rect {
+            position: PhysicalPosition::new(bounds.x, bounds.y).into(),
+            size: PhysicalSize::new(bounds.width as u32, bounds.height as u32).into(),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use macos::WebPlayer;
+
+#[cfg(not(any(windows, target_os = "macos")))]
+mod unsupported {
+    use super::*;
+    use std::{cell::Cell, rc::Rc};
+
+    pub struct WebPlayer;
+
+    impl WebPlayer {
+        pub fn open<P>(
+            _url: &Url,
+            _parent: &P,
+            _bounds: VideoBounds,
+            _ctx: &eframe::egui::Context,
+            _fullscreen: Rc<Cell<bool>>,
+        ) -> net::Result<Self> {
+            Err("El reproductor web integrado no está disponible en este sistema".into())
+        }
+
+        pub fn error(&self) -> Option<String> {
+            None
+        }
+
+        pub fn resize(&mut self, _bounds: VideoBounds) -> net::Result<()> {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub use unsupported::WebPlayer;

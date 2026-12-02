@@ -520,7 +520,10 @@ fn signals(app: &mut App, ctx: &Context, now: DateTime<Utc>, selection: &mut Opt
                             "Conectando…"
                         } else {
                             match player {
-                                ActivePlayer::Native(_) => "En reproducción",
+                                ActivePlayer::Native(_) if cfg!(windows) => "En reproducción",
+                                ActivePlayer::Native(_) => {
+                                    "En reproducción en la ventana de FFplay"
+                                }
                                 ActivePlayer::Web(_) => "Reproductor web integrado",
                             }
                         };

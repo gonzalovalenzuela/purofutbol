@@ -84,11 +84,7 @@ struct App {
 }
 
 fn history_path() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-            .join("PuroFutbolNative")
-            .join("hosts.json"),
-    )
+    Some(purofutbol_native::config::data_dir()?.join("hosts.json"))
 }
 
 fn load_history() -> Vec<String> {
