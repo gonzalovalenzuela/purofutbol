@@ -1,0 +1,55 @@
+name: macOS
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Herramientas
+        run: brew install cmake pkgconf nasm || true
+      - name: Caché de fuentes de FFplay
+        uses: actions/cache@v4
+        with:
+          path: release/sources
+          key: ffplay-sources-ffmpeg-9.1-sdl-2.32.10
+      - name: Compilar FFplay
+        run: sh native/installer/build-ffplay-macos.sh release/native/player release/sources
+      - name: Pruebas
+        run: cargo test --locked --manifest-path native/Cargo.toml
+      - name: Empaquetar .app y .dmg
+        run: sh native/installer/package-macos.sh release/native/player release/native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PuroFutbol-macOS-${{ matrix.arch }}
+          path: |
+            release/native/*.dmg
+            release/native/*.sha256
+            release/native/PuroFutbol-FFplay-fuentes-macos.tar
+      - name: Publicar en la versión
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" release/native/*.dmg release/native/*.sha256 --clobber

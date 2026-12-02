@@ -807,8 +807,9 @@ fn fetch(
 }
 
 pub fn log_path() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
-    base.join("PuroFutbolNative").join("resolvers.jsonl")
+    crate::config::data_dir()
+        .unwrap_or_else(|| std::env::temp_dir().join("PuroFutbolNative"))
+        .join("resolvers.jsonl")
 }
 
 fn log_url(raw: &str) -> String {
