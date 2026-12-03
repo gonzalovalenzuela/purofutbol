@@ -68,6 +68,37 @@ fn close_key(key: egui::Key, modifiers: egui::Modifiers) -> bool {
     cfg!(target_os = "macos") && key == egui::Key::W && modifiers.mac_cmd
 }
 
+// Menú de la app en español; reemplaza al menú en inglés que crea winit en macOS.
+// Spanish app menu; replaces the English menu winit creates on macOS.
+#[cfg(target_os = "macos")]
+fn app_menu() -> Option<muda::Menu> {
+    use muda::{AboutMetadata, Menu, PredefinedMenuItem, Submenu};
+    let about = AboutMetadata {
+        name: Some("PuroFútbol".into()),
+        version: Some(env!("CARGO_PKG_VERSION").into()),
+        ..Default::default()
+    };
+    let application = Submenu::with_items(
+        "PuroFútbol",
+        true,
+        &[
+            &PredefinedMenuItem::about(Some("Acerca de PuroFútbol"), Some(about)),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::services(Some("Servicios")),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::hide(Some("Ocultar PuroFútbol")),
+            &PredefinedMenuItem::hide_others(Some("Ocultar otros")),
+            &PredefinedMenuItem::show_all(Some("Mostrar todo")),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::quit(Some("Salir de PuroFútbol")),
+        ],
+    )
+    .ok()?;
+    let menu = Menu::with_items(&[&application]).ok()?;
+    menu.init_for_nsapp();
+    Some(menu)
+}
+
 enum ActivePlayer {
     Native(Player),
     Web(WebPlayer),
@@ -111,6 +142,8 @@ struct App {
     stopped: bool,
     successful_hosts: Vec<String>,
     host_to_record: Option<String>,
+    #[cfg(target_os = "macos")]
+    _menu: Option<muda::Menu>,
 }
 
 fn history_path() -> Option<PathBuf> {
@@ -182,6 +215,8 @@ impl App {
             stopped: false,
             successful_hosts: load_history(),
             host_to_record: None,
+            #[cfg(target_os = "macos")]
+            _menu: app_menu(),
         };
         app.reload(ctx);
         app

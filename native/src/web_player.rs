@@ -251,13 +251,15 @@ mod macos {
     const STREAM_PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
 video{width:100%;height:100%;object-fit:contain;background:#000}
-</style></head><body><video id="v" autoplay playsinline></video><script>
+</style></head><body><video id="v" autoplay playsinline controls></video><script>
 const v=document.getElementById("v");
 const send=m=>window.ipc.postMessage(m);
 let last=-1;
 v.addEventListener("timeupdate",()=>{if(v.currentTime!==last){last=v.currentTime;send("progress")}});
 v.addEventListener("error",()=>send("error:"+(v.error?v.error.code:0)));
 v.addEventListener("ended",()=>send("ended"));
+v.addEventListener("pause",()=>{if(!v.ended)send("pause")});
+v.addEventListener("play",()=>send("play"));
 document.addEventListener("keydown",e=>{
 if(e.key==="Escape"){send("exit");e.preventDefault()}
 else if(e.metaKey&&e.ctrlKey&&e.code==="KeyF"){send("toggle");e.preventDefault()}
@@ -268,6 +270,7 @@ v.src=__SOURCE__;
     #[derive(Default)]
     struct Stream {
         progress: Option<Instant>,
+        paused: bool,
         ended: bool,
         error: Option<String>,
     }
@@ -361,6 +364,13 @@ v.src=__SOURCE__;
                     match message {
                         "progress" => stream.progress = Some(Instant::now()),
                         "ended" => stream.ended = true,
+                        "pause" => stream.paused = true,
+                        "play" => {
+                            stream.paused = false;
+                            if stream.progress.is_some() {
+                                stream.progress = Some(Instant::now());
+                            }
+                        }
                         "toggle" => set_fullscreen(&fullscreen, &context, !fullscreen.get()),
                         "exit" => set_fullscreen(&fullscreen, &context, false),
                         error => {
@@ -428,7 +438,9 @@ v.src=__SOURCE__;
                 (None, None) if self.started.elapsed() >= STALL => {
                     "WebKit no presentó video".into()
                 }
-                (None, Some(last)) if last.elapsed() >= STALL => "La señal dejó de avanzar".into(),
+                (None, Some(last)) if !status.paused && last.elapsed() >= STALL => {
+                    "La señal dejó de avanzar".into()
+                }
                 _ => return None,
             };
             resolve::record(

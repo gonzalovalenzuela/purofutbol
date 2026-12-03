@@ -151,6 +151,7 @@ impl Player {
         #[cfg(not(windows))]
         if let Some(bounds) = embedded {
             command
+                .arg("-noborder")
                 .arg("-x")
                 .arg(bounds.width.to_string())
                 .arg("-y")
