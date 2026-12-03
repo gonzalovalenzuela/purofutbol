@@ -54,7 +54,7 @@ sh native/installer/build-ffplay-macos.sh release/native/player
 sh native/installer/package-macos.sh release/native/player
 ```
 
-El resultado queda en `release/native/`. En macOS el reproductor web usa WKWebView dentro de la app y FFplay abre su propia ventana. La app lleva una firma ad hoc sin notarizar, así que la primera vez ábrela con clic derecho y **Abrir**, o ejecuta `xattr -dr com.apple.quarantine "/Applications/PuroFútbol.app"`.
+El resultado queda en `release/native/`. En macOS las señales HLS y los reproductores web se ven dentro de la app con WebKit; las señales MPEG-TS abren FFplay en su propia ventana. La pantalla completa se alterna con ⌃⌘F. La app lleva una firma ad hoc sin notarizar, así que la primera vez ábrela con clic derecho y **Abrir**, o ejecuta `xattr -dr com.apple.quarantine "/Applications/PuroFútbol.app"`.
 
 ## Guía web
 
