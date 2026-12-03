@@ -21,6 +21,8 @@ const MAX_CAPTURE: usize = 24 * 1024 * 1024;
 
 struct State {
     secret: String,
+    origin: String,
+    page: Option<String>,
     resources: Vec<Resource>,
     indices: HashMap<Resource, usize>,
     cache: HashMap<usize, Cached>,
@@ -98,6 +100,8 @@ impl Relay {
         let secret = random.iter().map(|byte| format!("{byte:02x}")).collect();
         let state = Arc::new(Mutex::new(State {
             secret,
+            origin: format!("http://{address}"),
+            page: None,
             resources: Vec::new(),
             indices: HashMap::new(),
             cache: HashMap::new(),
@@ -166,6 +170,14 @@ impl Relay {
         );
         Ok(local)
     }
+
+    /// Publica una página HTML propia en el relay y devuelve su URL. Sus peticiones son del mismo origen que el relay.
+    /// Publishes an own HTML page on the relay and returns its URL. Its requests share the relay's origin.
+    pub fn page(&self, html: String) -> String {
+        let mut state = self.state.lock().unwrap();
+        state.page = Some(html);
+        format!("{}/player?k={}", state.origin, state.secret)
+    }
 }
 
 impl Drop for Relay {
@@ -182,15 +194,44 @@ fn serve(request: Request, state: &Mutex<State>) {
         reject(request, 405);
         return;
     }
-    if request
-        .headers()
-        .iter()
-        .any(|header| header.field.equiv("Origin") || header.field.equiv("Sec-Fetch-Site"))
-    {
+    // Fuera de macOS el relay solo atiende a FFplay y rechaza cualquier petición de navegador.
+    // En macOS también atiende a su propia página de reproductor: mismo origen o navegación de la app.
+    // Outside macOS the relay only serves FFplay and rejects any browser request.
+    // On macOS it also serves its own player page: same origin or app-initiated navigation.
+    let foreign = {
+        let state = state.lock().unwrap();
+        request.headers().iter().any(|header| {
+            if !cfg!(target_os = "macos") {
+                return header.field.equiv("Origin") || header.field.equiv("Sec-Fetch-Site");
+            }
+            (header.field.equiv("Origin") && header.value.as_str() != state.origin)
+                || (header.field.equiv("Sec-Fetch-Site")
+                    && !matches!(header.value.as_str(), "same-origin" | "none"))
+        })
+    };
+    if foreign {
         reject(request, 403);
         return;
     }
     let path = request.url();
+    let page = {
+        let state = state.lock().unwrap();
+        state
+            .page
+            .clone()
+            .filter(|_| path == format!("/player?k={}", state.secret))
+    };
+    if let Some(page) = page {
+        let mut response = output(page.into_bytes(), "text/html; charset=utf-8", 200, 0, None);
+        if let Ok(header) = Header::from_bytes(
+            "Content-Security-Policy",
+            "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+        ) {
+            response.add_header(header);
+        }
+        let _ = request.respond(response);
+        return;
+    }
     let (index, resource, cached) = {
         let state = state.lock().unwrap();
         let found = path

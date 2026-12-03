@@ -183,6 +183,22 @@ mod windows {
             })
         }
 
+        pub fn is_stream(&self) -> bool {
+            false
+        }
+
+        pub fn visible(&self) -> bool {
+            true
+        }
+
+        pub fn progressed(&mut self) -> bool {
+            false
+        }
+
+        pub fn finished(&self) -> bool {
+            false
+        }
+
         pub fn error(&self) -> Option<String> {
             match self.state.get() {
                 Page::Failed(code) => Some(format!("El reproductor web devolvió HTTP {code}.")),
@@ -215,16 +231,68 @@ pub use windows::WebPlayer;
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
+    use crate::set_fullscreen;
+    use purofutbol_native::{relay::Relay, resolve::Playback};
     use raw_window_handle::HasWindowHandle;
-    use std::{cell::Cell, rc::Rc, time::Instant};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+        time::{Duration, Instant},
+    };
     use wry::{
         NewWindowResponse, PageLoadEvent, Rect, WebView, WebViewBuilder,
         dpi::{PhysicalPosition, PhysicalSize},
     };
 
+    const STALL: Duration = Duration::from_secs(12);
+
+    // Página local que reproduce HLS con AVFoundation y avisa su progreso por IPC.
+    // Local page that plays HLS through AVFoundation and reports progress over IPC.
+    const STREAM_PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+video{width:100%;height:100%;object-fit:contain;background:#000}
+</style></head><body><video id="v" autoplay playsinline controls></video><script>
+const v=document.getElementById("v");
+const send=m=>window.ipc.postMessage(m);
+let last=-1;
+v.addEventListener("timeupdate",()=>{if(v.currentTime!==last){last=v.currentTime;send("progress")}});
+v.addEventListener("error",()=>send("error:"+(v.error?v.error.code:0)));
+v.addEventListener("ended",()=>send("ended"));
+v.addEventListener("pause",()=>{if(!v.ended)send("pause")});
+v.addEventListener("play",()=>send("play"));
+document.addEventListener("keydown",e=>{
+if(e.key==="Escape"){send("exit");e.preventDefault()}
+else if(e.metaKey&&e.ctrlKey&&e.code==="KeyF"){send("toggle");e.preventDefault()}
+});
+v.src=__SOURCE__;
+</script></body></html>"#;
+
+    #[derive(Default)]
+    struct Stream {
+        progress: Option<Instant>,
+        paused: bool,
+        ended: bool,
+        error: Option<String>,
+    }
+
     pub struct WebPlayer {
         view: WebView,
         bounds: VideoBounds,
+        started: Instant,
+        stream: Option<(Relay, Rc<RefCell<Stream>>, String, String)>,
+        reported: bool,
+    }
+
+    fn builder<'a>(bounds: VideoBounds) -> WebViewBuilder<'a> {
+        WebViewBuilder::new()
+            .with_bounds(native_bounds(bounds))
+            .with_background_color((0, 0, 0, 255))
+            .with_autoplay(true)
+            .with_devtools(false)
+            .with_clipboard(false)
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_download_started_handler(|_, _| false)
+            .with_drag_drop_handler(|_| true)
     }
 
     impl WebPlayer {
@@ -243,19 +311,11 @@ mod macos {
             let origin = url.origin();
             let embed = url.clone();
             let started = Instant::now();
-            let view = WebViewBuilder::new()
-                .with_bounds(native_bounds(bounds))
-                .with_background_color((8, 15, 31, 255))
-                .with_autoplay(true)
-                .with_devtools(false)
-                .with_clipboard(false)
+            let view = builder(bounds)
                 .with_navigation_handler(move |location| {
                     Url::parse(&location)
                         .is_ok_and(|url| net::valid_https(&url) && url.origin() == origin)
                 })
-                .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-                .with_download_started_handler(|_, _| false)
-                .with_drag_drop_handler(|_| true)
                 .with_on_page_load_handler(move |event, address| {
                     if matches!(event, PageLoadEvent::Finished) && !loaded.replace(true) {
                         resolve::record(
@@ -272,11 +332,126 @@ mod macos {
                 .with_url(url.as_str())
                 .build_as_child(parent)
                 .map_err(|error| format!("No se pudo iniciar el reproductor web. {error}"))?;
-            Ok(Self { view, bounds })
+            Ok(Self {
+                view,
+                bounds,
+                started,
+                stream: None,
+                reported: false,
+            })
+        }
+
+        pub fn stream(
+            playback: &Playback,
+            parent: &impl HasWindowHandle,
+            bounds: VideoBounds,
+            ctx: &eframe::egui::Context,
+            fullscreen: Rc<Cell<bool>>,
+        ) -> net::Result<Self> {
+            let relay = Relay::start()?;
+            let local = relay.register(playback)?;
+            let source = serde_json::to_string(&local).map_err(|error| error.to_string())?;
+            let address = relay.page(STREAM_PAGE.replace("__SOURCE__", &source));
+            let allowed = address.clone();
+            let status = Rc::new(RefCell::new(Stream::default()));
+            let events = Rc::clone(&status);
+            let context = ctx.clone();
+            let view = builder(bounds)
+                .with_navigation_handler(move |location| location == allowed)
+                .with_ipc_handler(move |request| {
+                    let message = request.body().as_str();
+                    let mut stream = events.borrow_mut();
+                    match message {
+                        "progress" => stream.progress = Some(Instant::now()),
+                        "ended" => stream.ended = true,
+                        "pause" => stream.paused = true,
+                        "play" => {
+                            stream.paused = false;
+                            if stream.progress.is_some() {
+                                stream.progress = Some(Instant::now());
+                            }
+                        }
+                        "toggle" => set_fullscreen(&fullscreen, &context, !fullscreen.get()),
+                        "exit" => set_fullscreen(&fullscreen, &context, false),
+                        error => {
+                            let code = error.strip_prefix("error:").unwrap_or(error);
+                            stream.error =
+                                Some(format!("WebKit no pudo reproducir la señal ({code})"));
+                        }
+                    }
+                    context.request_repaint();
+                })
+                .with_url(&address)
+                .build_as_child(parent)
+                .map_err(|error| format!("No se pudo iniciar el reproductor. {error}"))?;
+            Ok(Self {
+                view,
+                bounds,
+                started: Instant::now(),
+                stream: Some((relay, status, playback.embed.clone(), local)),
+                reported: false,
+            })
+        }
+
+        pub fn is_stream(&self) -> bool {
+            self.stream.is_some()
+        }
+
+        pub fn visible(&self) -> bool {
+            self.stream
+                .as_ref()
+                .is_none_or(|(_, status, ..)| status.borrow().progress.is_some())
+        }
+
+        pub fn progressed(&mut self) -> bool {
+            let Some((_, status, embed, local)) = &self.stream else {
+                return false;
+            };
+            if status.borrow().progress.is_none() {
+                return false;
+            }
+            if !self.reported {
+                self.reported = true;
+                resolve::record(
+                    embed,
+                    "WKWebView",
+                    local,
+                    None,
+                    self.started,
+                    "video integrado",
+                );
+            }
+            true
+        }
+
+        pub fn finished(&self) -> bool {
+            self.stream
+                .as_ref()
+                .is_some_and(|(_, status, ..)| status.borrow().ended)
         }
 
         pub fn error(&self) -> Option<String> {
-            None
+            let (_, status, embed, local) = self.stream.as_ref()?;
+            let status = status.borrow();
+            let error = match (&status.error, status.progress) {
+                (Some(error), _) => error.clone(),
+                (None, None) if self.started.elapsed() >= STALL => {
+                    "WebKit no presentó video".into()
+                }
+                (None, Some(last)) if !status.paused && last.elapsed() >= STALL => {
+                    "La señal dejó de avanzar".into()
+                }
+                _ => return None,
+            };
+            resolve::record(
+                embed,
+                "WKWebView",
+                local,
+                None,
+                self.started,
+                &format!("Muerta. {error}"),
+            );
+            Some(error)
         }
 
         pub fn resize(&mut self, bounds: VideoBounds) -> net::Result<()> {
@@ -317,6 +492,22 @@ mod unsupported {
             _fullscreen: Rc<Cell<bool>>,
         ) -> net::Result<Self> {
             Err("El reproductor web integrado no está disponible en este sistema".into())
+        }
+
+        pub fn is_stream(&self) -> bool {
+            false
+        }
+
+        pub fn visible(&self) -> bool {
+            true
+        }
+
+        pub fn progressed(&mut self) -> bool {
+            false
+        }
+
+        pub fn finished(&self) -> bool {
+            false
         }
 
         pub fn error(&self) -> Option<String> {
