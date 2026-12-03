@@ -38,13 +38,13 @@ fn main() -> eframe::Result {
 
 fn window() -> egui::ViewportBuilder {
     let builder = egui::ViewportBuilder::default()
-        .with_title("PuroFútbol")
         .with_inner_size([1220., 790.])
         .with_min_inner_size([760., 590.]);
     // En macOS el contenido ocupa la barra de título y los botones de ventana quedan sobre la app.
     // On macOS the content fills the title bar and the window buttons sit over the app.
     if cfg!(target_os = "macos") {
         builder
+            .with_title("PuroFútbol")
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
             .with_title_shown(false)

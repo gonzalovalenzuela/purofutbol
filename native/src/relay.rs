@@ -194,9 +194,16 @@ fn serve(request: Request, state: &Mutex<State>) {
         reject(request, 405);
         return;
     }
+    // Fuera de macOS el relay solo atiende a FFplay y rechaza cualquier petición de navegador.
+    // En macOS también atiende a su propia página de reproductor: mismo origen o navegación de la app.
+    // Outside macOS the relay only serves FFplay and rejects any browser request.
+    // On macOS it also serves its own player page: same origin or app-initiated navigation.
     let foreign = {
         let state = state.lock().unwrap();
         request.headers().iter().any(|header| {
+            if !cfg!(target_os = "macos") {
+                return header.field.equiv("Origin") || header.field.equiv("Sec-Fetch-Site");
+            }
             (header.field.equiv("Origin") && header.value.as_str() != state.origin)
                 || (header.field.equiv("Sec-Fetch-Site")
                     && !matches!(header.value.as_str(), "same-origin" | "none"))

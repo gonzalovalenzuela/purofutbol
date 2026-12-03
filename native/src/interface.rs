@@ -89,10 +89,15 @@ pub fn configure(ctx: &Context) {
             .insert(0, name.into());
         ctx.set_fonts(fonts);
     }
-    // La app es siempre oscura; sin esto egui sigue el tema claro del sistema y deja texto negro sobre fondo oscuro.
-    // The app is always dark; otherwise egui follows the system light theme and draws black text on dark panels.
-    ctx.set_theme(egui::Theme::Dark);
-    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+    // En macOS la app es siempre oscura; sin esto egui sigue el tema claro del sistema y deja texto negro sobre fondo oscuro.
+    // On macOS the app is always dark; otherwise egui follows the system light theme and draws black text on dark panels.
+    let theme = if cfg!(target_os = "macos") {
+        ctx.set_theme(egui::Theme::Dark);
+        egui::Theme::Dark
+    } else {
+        ctx.theme()
+    };
+    let mut style = (*ctx.style_of(theme)).clone();
     style.visuals = egui::Visuals::dark();
     style.visuals.panel_fill = BG;
     style.visuals.window_fill = PANEL;
@@ -113,7 +118,11 @@ pub fn configure(ctx: &Context) {
     style.spacing.item_spacing = vec2(8., 8.);
     style.spacing.button_padding = vec2(12., 7.);
     style.spacing.interact_size.y = 34.;
-    ctx.set_style_of(egui::Theme::Dark, style);
+    if cfg!(target_os = "macos") {
+        ctx.set_style_of(theme, style);
+    } else {
+        ctx.set_style(style);
+    }
 }
 
 // Fuente de la interfaz del sistema: Segoe UI en Windows y SF Pro en macOS.
