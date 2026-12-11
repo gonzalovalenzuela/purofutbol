@@ -26,6 +26,8 @@ pub struct ClubCoverage {
     pub event_id: String,
     pub day: NaiveDate,
     pub video: String,
+    #[serde(default)]
+    pub references: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -34,6 +36,7 @@ pub struct Endpoints {
     pub pirlo: Vec<String>,
     pub angulotv: Angulo,
     pub adstrim: Vec<String>,
+    pub streamx: Vec<String>,
 }
 
 #[derive(Deserialize)]

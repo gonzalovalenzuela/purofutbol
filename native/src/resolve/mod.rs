@@ -257,13 +257,16 @@ pub fn signals(event: &Event) -> Vec<Signal> {
         for (index, target) in routes.into_iter().enumerate() {
             if seen.insert(target.to_string()) {
                 let host = target.host_str().unwrap_or_default();
-                let label = target
+                let channel = target
                     .query_pairs()
                     .find(|(key, _)| key == "stream" || key == "channel")
-                    .map_or_else(
-                        || format!("{host}{}", target.path()),
-                        |(_, channel)| format!("{host}{} · {channel}", target.path()),
-                    );
+                    .map(|(_, channel)| channel);
+                let label = match (host, channel.as_deref()) {
+                    ("streamx723.sbs", Some("tntsportscl")) => "StreamX · TNT Sports Chile".into(),
+                    ("streamx723.sbs", Some(channel)) => format!("StreamX · {channel}"),
+                    (_, Some(channel)) => format!("{host}{} · {channel}", target.path()),
+                    (_, None) => format!("{host}{}", target.path()),
+                };
                 signals.push(agenda_signal(target.to_string(), label, index as u16));
             } else if index == 0 {
                 // Una ruta declarada explícitamente conserva prioridad sobre las generadas.

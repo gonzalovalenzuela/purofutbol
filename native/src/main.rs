@@ -29,13 +29,74 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "PuroFútbol",
         eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
-                .with_inner_size([1220., 790.])
-                .with_min_inner_size([760., 590.]),
+            viewport: window(),
             ..Default::default()
         },
         Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, offline)))),
     )
+}
+
+fn window() -> egui::ViewportBuilder {
+    let builder = egui::ViewportBuilder::default()
+        .with_inner_size([1220., 790.])
+        .with_min_inner_size([760., 590.]);
+    // En macOS el contenido ocupa la barra de título y los botones de ventana quedan sobre la app.
+    // On macOS the content fills the title bar and the window buttons sit over the app.
+    if cfg!(target_os = "macos") {
+        builder
+            .with_title("PuroFútbol")
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
+    } else {
+        builder
+    }
+}
+
+// Atajos de pantalla completa: F11 en Windows y ⌃⌘F en macOS; Esc siempre sale.
+// Full-screen shortcuts: F11 on Windows and ⌃⌘F on macOS; Esc always exits.
+fn fullscreen_key(key: egui::Key, modifiers: egui::Modifiers, fullscreen: bool) -> bool {
+    let toggle = if cfg!(target_os = "macos") {
+        key == egui::Key::F && modifiers.mac_cmd && modifiers.ctrl
+    } else {
+        key == egui::Key::F11
+    };
+    toggle || (fullscreen && key == egui::Key::Escape)
+}
+
+fn close_key(key: egui::Key, modifiers: egui::Modifiers) -> bool {
+    cfg!(target_os = "macos") && key == egui::Key::W && modifiers.mac_cmd
+}
+
+// Menú de la app en español; reemplaza al menú en inglés que crea winit en macOS.
+// Spanish app menu; replaces the English menu winit creates on macOS.
+#[cfg(target_os = "macos")]
+fn app_menu() -> Option<muda::Menu> {
+    use muda::{AboutMetadata, Menu, PredefinedMenuItem, Submenu};
+    let about = AboutMetadata {
+        name: Some("PuroFútbol".into()),
+        version: Some(env!("CARGO_PKG_VERSION").into()),
+        ..Default::default()
+    };
+    let application = Submenu::with_items(
+        "PuroFútbol",
+        true,
+        &[
+            &PredefinedMenuItem::about(Some("Acerca de PuroFútbol"), Some(about)),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::services(Some("Servicios")),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::hide(Some("Ocultar PuroFútbol")),
+            &PredefinedMenuItem::hide_others(Some("Ocultar otros")),
+            &PredefinedMenuItem::show_all(Some("Mostrar todo")),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::quit(Some("Salir de PuroFútbol")),
+        ],
+    )
+    .ok()?;
+    let menu = Menu::with_items(&[&application]).ok()?;
+    menu.init_for_nsapp();
+    Some(menu)
 }
 
 enum ActivePlayer {
@@ -81,6 +142,8 @@ struct App {
     stopped: bool,
     successful_hosts: Vec<String>,
     host_to_record: Option<String>,
+    #[cfg(target_os = "macos")]
+    _menu: Option<muda::Menu>,
 }
 
 fn history_path() -> Option<PathBuf> {
@@ -152,6 +215,8 @@ impl App {
             stopped: false,
             successful_hosts: load_history(),
             host_to_record: None,
+            #[cfg(target_os = "macos")]
+            _menu: app_menu(),
         };
         app.reload(ctx);
         app
@@ -260,6 +325,11 @@ impl App {
             .ok()
             .and_then(|url| url.host_str().map(str::to_owned));
         let result = match verdict {
+            #[cfg(target_os = "macos")]
+            Verdict::Ready(playback) if playback.manifest.is_some() => {
+                WebPlayer::stream(playback, frame, bounds, ctx, Rc::clone(&self.fullscreen))
+                    .map(ActivePlayer::Web)
+            }
             Verdict::Ready(playback) => {
                 Player::open_embedded(playback, &event.title, bounds).map(ActivePlayer::Native)
             }
@@ -403,7 +473,18 @@ impl App {
                 State::Finished => Some(Ok(())),
                 State::Failed(error) => Some(Err(error)),
             },
-            Some(ActivePlayer::Web(player)) => player.error().map(Err),
+            Some(ActivePlayer::Web(player)) => {
+                if player.progressed()
+                    && let Some(host) = self.host_to_record.take()
+                {
+                    remember_host(&mut self.successful_hosts, host);
+                }
+                if player.finished() {
+                    Some(Ok(()))
+                } else {
+                    player.error().map(Err)
+                }
+            }
             None => None,
         };
         if let Some(result) = ended {
@@ -422,6 +503,18 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.tick(ctx);
+        let close = ctx.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. }
+                        if close_key(*key, *modifiers)
+                )
+            })
+        });
+        if close {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if self.player.is_none() {
             set_fullscreen(&self.fullscreen, ctx, false);
         } else {
@@ -430,8 +523,8 @@ impl eframe::App for App {
                 input.events.iter().any(|event| {
                     matches!(
                         event,
-                        egui::Event::Key { key, pressed: true, repeat: false, .. }
-                            if *key == egui::Key::F11 || (fullscreen && *key == egui::Key::Escape)
+                        egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. }
+                            if fullscreen_key(*key, *modifiers, fullscreen)
                     )
                 })
             });
@@ -461,7 +554,7 @@ impl eframe::App for App {
         }
         let placement = match self.player.as_mut() {
             Some(ActivePlayer::Native(player)) => player.place_embedded(frame, bounds),
-            Some(ActivePlayer::Web(player)) => player.resize(bounds).map(|_| true),
+            Some(ActivePlayer::Web(player)) => player.resize(bounds).map(|_| player.visible()),
             None => return,
         };
         match placement {

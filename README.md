@@ -1,23 +1,28 @@
 # PuroFútbol
 
-Guía deportiva para Windows con el calendario en hora de Chile y un reproductor integrado. Puedes seguir a Universidad de Chile, consultar los partidos del día y abrir un canal desde la misma aplicación.
+Guía deportiva para Windows y macOS con el calendario en hora de Chile y un reproductor integrado. Puedes seguir a Universidad de Chile, consultar los partidos del día y abrir un canal desde la misma aplicación.
 
-[**Descargar el instalador para Windows x64**](https://github.com/DiegoSalsa/purofutbol/releases/latest/download/PuroFutbol-Setup-x64.exe) · [Versiones publicadas](https://github.com/DiegoSalsa/purofutbol/releases)
+## Descargar
+
+[**Descargar para Windows x64**](https://github.com/DiegoSalsa/purofutbol/releases/latest/download/PuroFutbol-Setup-x64.exe)
+
+**Descargar para macOS (1.2.11 beta)** · [Mac con chip Apple (serie M)](https://github.com/DiegoSalsa/purofutbol/releases/download/macos-v1.2.11-beta.1/PuroFutbol-macOS-arm64.dmg) · [Mac con procesador Intel](https://github.com/DiegoSalsa/purofutbol/releases/download/macos-v1.2.11-beta.1/PuroFutbol-macOS-x86_64.dmg)
+
+En Mac, puedes ver qué procesador tienes en **menú Apple → Acerca de esta Mac**. [Versiones publicadas](https://github.com/DiegoSalsa/purofutbol/releases)
 
 ## Instalar y usar
 
-1. En Windows 10 u 11 de 64 bits, pulsa **Descargar el instalador** y abre el archivo con doble clic.
-2. Pulsa **Siguiente** e **Instalar**. El archivo ya trae el reproductor y el componente de Windows que necesita la app.
-3. Pulsa **Terminar** con **Abrir PuroFútbol** marcado. Después puedes abrir la aplicación desde el menú Inicio.
+- **Windows 10 u 11 de 64 bits**. Abre el archivo `.exe` con doble clic. Pulsa **Siguiente**, **Instalar** y **Terminar** con **Abrir PuroFútbol** marcado.
+- **macOS**. Abre el archivo `.dmg`, arrastra **PuroFútbol** a **Aplicaciones** y ábrelo desde esa carpeta.
 
-Una vez descargado, puedes instalar PuroFútbol sin conexión. Para ver las agendas en directo y reproducir transmisiones sí necesitas Internet. La descarga pública está disponible sin iniciar sesión. El instalador público se distribuye sin firma de editor.
+Una vez descargados, ambos paquetes se pueden instalar sin conexión. La agenda en directo y las transmisiones requieren Internet.
 
 | Sección | Qué puedes hacer |
 |---|---|
 | **Partidos** | Explorar siete días de agenda y filtrar por deporte, equipo o liga. |
 | **La U** | Consultar los partidos de Universidad de Chile, su programación de video y las señales de la agenda. |
 | **Canales** | Elegir un canal independiente del calendario y cambiar de señal desde el panel. |
-| **Reproducción** | Ver señales HLS, MPEG-TS y reproductores WebView2. Pulsa `F11` para alternar pantalla completa y `Esc` para salir. |
+| **Reproducción** | Ver señales HLS, MPEG-TS y reproductores web. Para alternar pantalla completa, usa `F11` en Windows o `⌃⌘F` en macOS. |
 
 La guía y el calendario de La U consultan sus fuentes cada minuto mientras los usas. La disponibilidad de los partidos y de las señales depende de la programación y de los proveedores que las publican.
 
@@ -45,16 +50,19 @@ La compilación genera `PuroFutbol-Setup-x64.exe`, `PuroFutbol-FFplay-fuentes.ta
 
 ## Compilar la aplicación de macOS
 
-El workflow `.github/workflows/macos.yml` compila la app en GitHub Actions para Apple Silicon (`arm64`) e Intel (`x86_64`) y deja `PuroFutbol-macOS-<arquitectura>.dmg` como artefacto. Al publicar un tag `v*` también lo adjunta a la versión.
-
-Para compilar en un Mac con macOS 11 o posterior necesitas Rust, las Command Line Tools de Xcode (`xcode-select --install`), `cmake` y `pkg-config`:
+Compila a partir de la etiqueta de la versión que vas a distribuir. En el Mac necesitas Rust, las Command Line Tools de Xcode (`xcode-select --install`), `cmake`, `pkg-config` y `nasm` para Intel.
 
 ```sh
+cargo test --locked --manifest-path native/Cargo.toml
 sh native/installer/build-ffplay-macos.sh release/native/player
 sh native/installer/package-macos.sh release/native/player
 ```
 
-El resultado queda en `release/native/`. En macOS el reproductor web usa WKWebView dentro de la app y FFplay abre su propia ventana. La app lleva una firma ad hoc sin notarizar, así que la primera vez ábrela con clic derecho y **Abrir**, o ejecuta `xattr -dr com.apple.quarantine "/Applications/PuroFútbol.app"`.
+El resultado queda en `release/native/`. WebKit reproduce HLS en la app y FFplay abre las señales MPEG-TS en su propia ventana. El paquete de prueba usa firma ad hoc. Para una distribución pública con Developer ID, firma y notariza la app y el paquete. [Documentación de Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/)
+
+### Adjuntar los instaladores en GitHub
+
+En Windows, genera el `.exe` con `package.ps1`. Para macOS, genera un `.dmg` para Apple Silicon (`arm64`) y otro para Intel (`x86_64`). Adjunta los instaladores, sus sumas SHA-256 y los archivos de fuentes de FFplay al borrador de la versión que corresponde a cada compilación. La publicación se puede completar desde **Releases** o con GitHub CLI. [Publicar versiones en GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
 ## Guía web
 

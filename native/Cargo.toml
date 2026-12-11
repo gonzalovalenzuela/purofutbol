@@ -1,6 +1,6 @@
 [package]
 name = "purofutbol-native"
-version = "1.2.11"
+version = "1.2.12"
 edition = "2024"
 license = "MIT"
 
@@ -28,6 +28,7 @@ windows-core = "0.62"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.22", default-features = false }
 raw-window-handle = "0.6"
 wry = { version = "0.58.2", default-features = false }
 

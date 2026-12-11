@@ -58,6 +58,7 @@ PLIST
 
 codesign --force --sign - "$app/Contents/Resources/player/ffplay"
 codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
 
 dmg="$output/PuroFutbol-macOS-$arch.dmg"
 staging="$work/dmg"
@@ -66,8 +67,13 @@ cp -R "$app" "$staging/"
 ln -s /Applications "$staging/Applications"
 rm -f "$dmg"
 hdiutil create -volname "PuroFútbol" -srcfolder "$staging" -ov -format UDZO "$dmg"
+hdiutil verify "$dmg"
 (cd "$output" && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256")
-if [ -f "$player/PuroFutbol-FFplay-fuentes-macos.tar" ]; then
-    cp "$player/PuroFutbol-FFplay-fuentes-macos.tar" "$output/"
+sources="PuroFutbol-FFplay-fuentes-macos.tar"
+if [ -f "$player/$sources" ]; then
+    if [ "$player" != "$output" ]; then
+        cp "$player/$sources" "$output/"
+    fi
+    (cd "$output" && shasum -a 256 "$sources" > "$sources.sha256")
 fi
 echo "Generado $dmg"

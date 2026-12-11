@@ -1,6 +1,6 @@
 use crate::{
     config::{ClubCoverage, config},
-    model::{Event, day, slug},
+    model::{Event, day, team_key},
     net,
 };
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, Utc};
@@ -61,14 +61,30 @@ impl Fixture {
                     .as_deref()
                     .is_some_and(|name| team_key(name) == away)
         });
-        let mut event = matches.next()?.clone();
-        event.title = format!("{} vs {}", self.home, self.away);
-        event.league = Some(self.competition.clone());
-        event.home = Some(self.home.clone());
-        event.away = Some(self.away.clone());
-        event.starts_at = self.kickoff.unwrap_or(event.starts_at);
-        event.live_hint |= self.live;
-        for candidate in matches {
+        let first = matches.next();
+        let published = self
+            .coverage()
+            .map_or(&[][..], |coverage| coverage.references.as_slice());
+        if first.is_none() && published.is_empty() {
+            return None;
+        }
+        let mut event = Event {
+            key: first.map_or_else(|| format!("espn:{}", self.id), |event| event.key.clone()),
+            title: format!("{} vs {}", self.home, self.away),
+            starts_at: self
+                .kickoff
+                .or_else(|| first.map(|event| event.starts_at))?,
+            league: Some(self.competition.clone()),
+            home: Some(self.home.clone()),
+            away: Some(self.away.clone()),
+            sport: "futbol".into(),
+            live_hint: self.live,
+            sources: Default::default(),
+            declared: 0,
+            references: Vec::new(),
+            signals: Vec::new(),
+        };
+        for candidate in first.into_iter().chain(matches) {
             event.sources.extend(candidate.sources.iter().cloned());
             event
                 .references
@@ -76,6 +92,7 @@ impl Fixture {
             event.signals.extend(candidate.signals.iter().cloned());
             event.live_hint |= candidate.live_hint;
         }
+        event.references.extend(published.iter().cloned());
         let mut references = HashSet::new();
         event
             .references
@@ -86,16 +103,6 @@ impl Fixture {
             .retain(|signal| streams.insert((signal.kind.clone(), signal.embed_url.clone())));
         event.declared = event.references.len();
         Some(event)
-    }
-}
-
-fn team_key(name: &str) -> String {
-    let key = slug(name);
-    match key.as_str() {
-        "u-de-chile" | "u-chile" | "universidad-chile" => "universidad-de-chile".into(),
-        "u-la-calera" | "la-calera" | "union-calera" => "union-la-calera".into(),
-        "coquimbo-u" => "coquimbo-unido".into(),
-        _ => key,
     }
 }
 
@@ -410,10 +417,20 @@ mod tests {
         let calendar = parse(&feed.to_string(), "4139", now).unwrap();
         let published = calendar.fixtures[0].coverage().unwrap();
         assert!(!published.video.is_empty());
+        let fallback = calendar.fixtures[0].transmissions([]).unwrap();
+        assert_eq!(fallback.references, published.references);
+        assert_eq!(
+            calendar.fixtures[0]
+                .transmissions([&fallback])
+                .unwrap()
+                .declared,
+            1
+        );
 
         game["date"] = json!("2026-12-04T21:00Z");
         let feed = json!({"status":"success", "events":[game]});
         let calendar = parse(&feed.to_string(), "4139", now).unwrap();
         assert!(calendar.fixtures[0].coverage().is_none());
+        assert!(calendar.fixtures[0].transmissions([]).is_none());
     }
 }

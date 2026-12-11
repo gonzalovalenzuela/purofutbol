@@ -8,7 +8,8 @@ export const endpoints = {
   "agenda18": ["https://api.wqxag.com/diaries.json", "https://agenda18.com/agenda.json"],
   "pirlo": ["https://pirlootv.rest/wp-content/uploads/futbol-agenda/agenda.json"],
   "angulotv": {"scripts": ["https://alangulotv.cx/eventos.js"]},
-  "adstrim": ["https://adstrim.quest/api/matches"]
+  "adstrim": ["https://adstrim.quest/api/matches"],
+  "streamx": ["https://streamx723.sbs/json/agenda888.json"]
 } as const
 
 export const nativeMedia = {
@@ -27,7 +28,8 @@ export const nativeClub = {
     {
       "eventId": "401936514",
       "day": "2026-12-03",
-      "video": "TV: TNT Sports Premium · Streaming: HBO Max"
+      "video": "TV: TNT Sports Premium · Streaming: HBO Max",
+      "references": ["https://streamx723.sbs/global1.php?channel=tntsportscl"]
     },
     {
       "eventId": "401850714",

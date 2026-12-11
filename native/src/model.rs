@@ -69,6 +69,16 @@ pub(crate) fn slug(value: &str) -> String {
     words.join("-")
 }
 
+pub(crate) fn team_key(name: &str) -> String {
+    let key = slug(name);
+    match key.as_str() {
+        "u-de-chile" | "u-chile" | "universidad-chile" => "universidad-de-chile".into(),
+        "u-la-calera" | "la-calera" | "union-calera" => "union-la-calera".into(),
+        "coquimbo-u" => "coquimbo-unido".into(),
+        _ => key,
+    }
+}
+
 pub fn day(time: DateTime<Utc>) -> NaiveDate {
     time.with_timezone(&Santiago).date_naive()
 }
@@ -106,7 +116,7 @@ pub fn sport(title: &str) -> String {
 impl Event {
     pub fn identity(&self) -> String {
         let matchup = match (&self.home, &self.away) {
-            (Some(home), Some(away)) => format!("{}|{}", slug(home), slug(away)),
+            (Some(home), Some(away)) => format!("{}|{}", team_key(home), team_key(away)),
             _ => slug(&self.title),
         };
         format!("{matchup}|{}", day(self.starts_at))

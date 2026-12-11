@@ -79,6 +79,10 @@ pub fn live(now: DateTime<Utc>) -> Agenda {
                 scope.spawn(|| load_remote(&config.endpoints.adstrim, sources::adstrim)),
             ),
             (
+                "streamx",
+                scope.spawn(|| load_remote(&config.endpoints.streamx, sources::streamx)),
+            ),
+            (
                 "operadores",
                 scope.spawn(|| -> net::Result<Vec<Event>> {
                     if config.media.catalogs.is_empty() {

@@ -6,6 +6,8 @@ mod angulo;
 pub(super) use angulo::angulo;
 mod adstrim;
 pub(super) use adstrim::adstrim;
+mod streamx;
+pub(super) use streamx::streamx;
 mod calendar;
 pub(super) use calendar::calendar;
 mod operator;

@@ -12,38 +12,92 @@ use purofutbol_native::{
     resolve::{self, Verdict},
 };
 
-const BG: Color32 = Color32::from_rgb(8, 15, 31);
-const PANEL: Color32 = Color32::from_rgb(13, 24, 45);
-const CARD: Color32 = Color32::from_rgb(18, 33, 60);
-const BORDER: Color32 = Color32::from_rgb(43, 66, 105);
-const BLUE: Color32 = Color32::from_rgb(38, 81, 222);
-const BLUE_LIGHT: Color32 = Color32::from_rgb(157, 183, 255);
-const RED: Color32 = Color32::from_rgb(245, 76, 103);
-const WHITE: Color32 = Color32::from_rgb(244, 248, 255);
-const MUTED: Color32 = Color32::from_rgb(161, 181, 214);
-const GREEN: Color32 = Color32::from_rgb(115, 233, 193);
-const AMBER: Color32 = Color32::from_rgb(255, 200, 122);
+// Paleta y radios: Windows conserva el diseño original; macOS usa los colores del sistema en modo oscuro.
+// Palette and radii: Windows keeps the original design; macOS uses the system dark-mode colors.
+#[cfg(not(target_os = "macos"))]
+mod palette {
+    use super::Color32;
+    pub const BG: Color32 = Color32::from_rgb(8, 15, 31);
+    pub const PANEL: Color32 = Color32::from_rgb(13, 24, 45);
+    pub const CARD: Color32 = Color32::from_rgb(18, 33, 60);
+    pub const BORDER: Color32 = Color32::from_rgb(43, 66, 105);
+    pub const BLUE: Color32 = Color32::from_rgb(38, 81, 222);
+    pub const BLUE_LIGHT: Color32 = Color32::from_rgb(157, 183, 255);
+    pub const RED: Color32 = Color32::from_rgb(245, 76, 103);
+    pub const WHITE: Color32 = Color32::from_rgb(244, 248, 255);
+    pub const MUTED: Color32 = Color32::from_rgb(161, 181, 214);
+    pub const GREEN: Color32 = Color32::from_rgb(115, 233, 193);
+    pub const AMBER: Color32 = Color32::from_rgb(255, 200, 122);
+    pub const HOVER: Color32 = Color32::from_rgb(35, 59, 103);
+    pub const SELECTED: Color32 = Color32::from_rgb(32, 55, 101);
+    pub const CARD_HOVER: Color32 = Color32::from_rgb(26, 49, 94);
+    pub const HERO: Color32 = Color32::from_rgb(22, 53, 141);
+    pub const HERO_RING: Color32 = Color32::from_rgb(47, 79, 177);
+    pub const CLUB_HERO: Color32 = Color32::from_rgb(19, 49, 134);
+    pub const CLUB_RING: Color32 = Color32::from_rgb(48, 81, 171);
+    pub const TILE: Color32 = Color32::from_rgb(22, 47, 92);
+    pub const RADIUS_SCALE: f32 = 1.;
+}
+
+#[cfg(target_os = "macos")]
+mod palette {
+    use super::Color32;
+    pub const BG: Color32 = Color32::from_rgb(30, 30, 30);
+    pub const PANEL: Color32 = Color32::from_rgb(40, 40, 42);
+    pub const CARD: Color32 = Color32::from_rgb(44, 44, 46);
+    pub const BORDER: Color32 = Color32::from_rgb(58, 58, 60);
+    pub const BLUE: Color32 = Color32::from_rgb(10, 132, 255);
+    pub const BLUE_LIGHT: Color32 = Color32::from_rgb(100, 170, 255);
+    pub const RED: Color32 = Color32::from_rgb(255, 69, 58);
+    pub const WHITE: Color32 = Color32::from_rgb(242, 242, 247);
+    pub const MUTED: Color32 = Color32::from_rgb(152, 152, 157);
+    pub const GREEN: Color32 = Color32::from_rgb(48, 209, 88);
+    pub const AMBER: Color32 = Color32::from_rgb(255, 159, 10);
+    pub const HOVER: Color32 = Color32::from_rgb(58, 58, 60);
+    pub const SELECTED: Color32 = Color32::from_rgb(28, 58, 98);
+    pub const CARD_HOVER: Color32 = Color32::from_rgb(54, 54, 58);
+    pub const HERO: Color32 = Color32::from_rgb(0, 88, 200);
+    pub const HERO_RING: Color32 = Color32::from_rgb(40, 120, 230);
+    pub const CLUB_HERO: Color32 = Color32::from_rgb(0, 80, 184);
+    pub const CLUB_RING: Color32 = Color32::from_rgb(40, 112, 214);
+    pub const TILE: Color32 = Color32::from_rgb(58, 58, 60);
+    pub const RADIUS_SCALE: f32 = 0.65;
+}
+
+use palette::*;
+
+// Escala un radio de esquina según la plataforma.
+// Scales a corner radius for the current platform.
+fn radius(value: f32) -> f32 {
+    (value * RADIUS_SCALE).round()
+}
+
+fn corner(value: f32) -> CornerRadius {
+    CornerRadius::same(radius(value) as u8)
+}
 
 pub fn configure(ctx: &Context) {
-    if let Some(folder) = std::env::var_os("WINDIR") {
-        if let Ok(data) = std::fs::read(
-            std::path::PathBuf::from(folder)
-                .join("Fonts")
-                .join("segoeui.ttf"),
-        ) {
-            let mut fonts = egui::FontDefinitions::default();
-            fonts
-                .font_data
-                .insert("Segoe UI".into(), egui::FontData::from_owned(data).into());
-            fonts
-                .families
-                .entry(egui::FontFamily::Proportional)
-                .or_default()
-                .insert(0, "Segoe UI".into());
-            ctx.set_fonts(fonts);
-        }
+    if let Some((name, data)) = system_font() {
+        let mut fonts = egui::FontDefinitions::default();
+        fonts
+            .font_data
+            .insert(name.into(), egui::FontData::from_owned(data).into());
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, name.into());
+        ctx.set_fonts(fonts);
     }
-    let mut style = (*ctx.style()).clone();
+    // En macOS la app es siempre oscura; sin esto egui sigue el tema claro del sistema y deja texto negro sobre fondo oscuro.
+    // On macOS the app is always dark; otherwise egui follows the system light theme and draws black text on dark panels.
+    let theme = if cfg!(target_os = "macos") {
+        ctx.set_theme(egui::Theme::Dark);
+        egui::Theme::Dark
+    } else {
+        ctx.theme()
+    };
+    let mut style = (*ctx.style_of(theme)).clone();
     style.visuals = egui::Visuals::dark();
     style.visuals.panel_fill = BG;
     style.visuals.window_fill = PANEL;
@@ -54,8 +108,8 @@ pub fn configure(ctx: &Context) {
     style.visuals.widgets.inactive.bg_fill = CARD;
     style.visuals.widgets.inactive.weak_bg_fill = CARD;
     style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(35, 59, 103);
-    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(35, 59, 103);
+    style.visuals.widgets.hovered.bg_fill = HOVER;
+    style.visuals.widgets.hovered.weak_bg_fill = HOVER;
     style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, BLUE_LIGHT);
     style.visuals.widgets.active.bg_fill = BLUE;
     style.visuals.widgets.active.weak_bg_fill = BLUE;
@@ -64,7 +118,25 @@ pub fn configure(ctx: &Context) {
     style.spacing.item_spacing = vec2(8., 8.);
     style.spacing.button_padding = vec2(12., 7.);
     style.spacing.interact_size.y = 34.;
-    ctx.set_style(style);
+    if cfg!(target_os = "macos") {
+        ctx.set_style_of(theme, style);
+    } else {
+        ctx.set_style(style);
+    }
+}
+
+// Fuente de la interfaz del sistema: Segoe UI en Windows y SF Pro en macOS.
+// System UI font: Segoe UI on Windows and SF Pro on macOS.
+fn system_font() -> Option<(&'static str, Vec<u8>)> {
+    if cfg!(target_os = "macos") {
+        let data = std::fs::read("/System/Library/Fonts/SFNS.ttf").ok()?;
+        return Some(("SF Pro", data));
+    }
+    let folder = std::env::var_os("WINDIR")?;
+    let path = std::path::PathBuf::from(folder)
+        .join("Fonts")
+        .join("segoeui.ttf");
+    Some(("Segoe UI", std::fs::read(path).ok()?))
 }
 
 pub fn load_club_crest(ctx: &Context, bytes: &[u8]) -> Option<egui::TextureHandle> {
@@ -130,10 +202,34 @@ pub fn draw(app: &mut App, ctx: &Context) -> Option<Rect> {
     surface
 }
 
+// Franja superior bajo los botones de ventana de macOS: muestra el título y permite mover la ventana.
+// Strip under the macOS window buttons: shows the title and lets the window be dragged.
+fn title_bar(ui: &mut Ui) {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::click_and_drag());
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        "PuroFútbol",
+        FontId::proportional(13.),
+        MUTED,
+    );
+    if response.double_clicked() {
+        let maximized = ui.input(|input| input.viewport().maximized.unwrap_or(false));
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+    } else if response.drag_started() {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+}
+
 fn header(app: &mut App, ctx: &Context) {
     egui::TopBottomPanel::top("barra superior")
         .frame(Frame::new().fill(PANEL))
         .show(ctx, |ui| {
+            if cfg!(target_os = "macos") {
+                title_bar(ui);
+            }
             let (stripe, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 3.), Sense::hover());
             ui.painter().rect_filled(stripe, 0., RED);
@@ -142,7 +238,7 @@ fn header(app: &mut App, ctx: &Context) {
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let (mark, _) = ui.allocate_exact_size(vec2(42., 42.), Sense::hover());
-                        ui.painter().rect_filled(mark, 12., BLUE);
+                        ui.painter().rect_filled(mark, radius(12.), BLUE);
                         ui.painter().rect_filled(
                             Rect::from_min_size(
                                 pos2(mark.left() + 30., mark.top() + 5.),
@@ -206,18 +302,17 @@ fn header(app: &mut App, ctx: &Context) {
 
 fn club_page(app: &App, ui: &mut Ui, now: DateTime<Utc>, selection: &mut Option<Event>) {
     let (hero, _) = ui.allocate_exact_size(vec2(ui.available_width(), 148.), Sense::hover());
-    ui.painter()
-        .rect_filled(hero, 18., Color32::from_rgb(19, 49, 134));
+    ui.painter().rect_filled(hero, radius(18.), CLUB_HERO);
     let decoration = ui.painter().with_clip_rect(hero.shrink(10.));
     for radius in [48., 77., 106., 135.] {
         decoration.circle_stroke(
             pos2(hero.right() - 42., hero.center().y),
             radius,
-            Stroke::new(1.2_f32, Color32::from_rgb(48, 81, 171)),
+            Stroke::new(1.2_f32, CLUB_RING),
         );
     }
     let tile = Rect::from_min_size(pos2(hero.left() + 23., hero.top() + 19.), vec2(110., 110.));
-    ui.painter().rect_filled(tile, 14., WHITE);
+    ui.painter().rect_filled(tile, radius(14.), WHITE);
     if let Some(crest) = &app.club_crest {
         ui.painter().image(
             crest.id(),
@@ -323,14 +418,13 @@ fn club_fixture(ui: &mut Ui, fixture: &Fixture, signal_count: usize, loading: bo
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 133.), Sense::hover());
     ui.painter().rect(
         rect,
-        13.,
+        radius(13.),
         CARD,
         Stroke::new(1.0_f32, BORDER),
         StrokeKind::Inside,
     );
     let tile = Rect::from_min_size(pos2(rect.left() + 11., rect.top() + 10.), vec2(114., 59.));
-    ui.painter()
-        .rect_filled(tile, 9., Color32::from_rgb(22, 47, 92));
+    ui.painter().rect_filled(tile, radius(9.), TILE);
     let weekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
     let months = [
         "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
@@ -394,7 +488,7 @@ fn club_fixture(ui: &mut Ui, fixture: &Fixture, signal_count: usize, loading: bo
         pos2(rect.right() - 75., tile.center().y - 13.),
         vec2(60., 26.),
     );
-    ui.painter().rect_filled(badge, 7., accent);
+    ui.painter().rect_filled(badge, radius(7.), accent);
     ui.painter().text(
         badge.center(),
         Align2::CENTER_CENTER,
@@ -456,7 +550,7 @@ fn signals(app: &mut App, ctx: &Context, now: DateTime<Utc>, selection: &mut Opt
             let Some(event) = &app.selected else {
                 Frame::new()
                     .fill(CARD)
-                    .corner_radius(13.)
+                    .corner_radius(corner(13.))
                     .inner_margin(Margin::same(14))
                     .show(ui, |ui| {
                         let prompt = if app.section == Section::Channels {
@@ -506,7 +600,7 @@ fn signals(app: &mut App, ctx: &Context, now: DateTime<Utc>, selection: &mut Opt
             });
             Frame::new()
                 .fill(CARD)
-                .corner_radius(13.)
+                .corner_radius(corner(13.))
                 .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -523,6 +617,9 @@ fn signals(app: &mut App, ctx: &Context, now: DateTime<Utc>, selection: &mut Opt
                                 ActivePlayer::Native(_) if cfg!(windows) => "En reproducción",
                                 ActivePlayer::Native(_) => {
                                     "En reproducción en la ventana de FFplay"
+                                }
+                                ActivePlayer::Web(player) if player.is_stream() => {
+                                    "En reproducción"
                                 }
                                 ActivePlayer::Web(_) => "Reproductor web integrado",
                             }
@@ -621,7 +718,7 @@ fn signal_row(ui: &mut Ui, signal: &Signal, state: &Verdict, selected: bool) -> 
         },
     );
     let bg = if selected || response.hovered() && enabled {
-        Color32::from_rgb(32, 55, 101)
+        SELECTED
     } else {
         CARD
     };
@@ -634,7 +731,7 @@ fn signal_row(ui: &mut Ui, signal: &Signal, state: &Verdict, selected: bool) -> 
     };
     ui.painter().rect(
         rect,
-        10.,
+        radius(10.),
         bg,
         Stroke::new(1.0_f32, if selected { BLUE_LIGHT } else { BORDER }),
         StrokeKind::Inside,
@@ -694,7 +791,11 @@ fn player_panel(app: &mut App, ui: &mut Ui) -> Option<Rect> {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let button = ui
                     .add_enabled(app.player.is_some(), action("Pantalla completa", false))
-                    .on_hover_text("F11 para alternar · Esc para salir");
+                    .on_hover_text(if cfg!(target_os = "macos") {
+                        "⌃⌘F para alternar · Esc para salir"
+                    } else {
+                        "F11 para alternar · Esc para salir"
+                    });
                 if button.clicked() {
                     set_fullscreen(&app.fullscreen, ui.ctx(), true);
                 }
@@ -718,7 +819,7 @@ fn player_panel(app: &mut App, ui: &mut Ui) -> Option<Rect> {
     let rect = Rect::from_center_size(outer.center(), vec2(width, height));
     ui.painter().rect(
         rect,
-        8.,
+        radius(8.),
         Color32::BLACK,
         Stroke::new(1.0_f32, BORDER),
         StrokeKind::Inside,
@@ -799,17 +900,13 @@ fn channel_row(
     let hover = response.hovered();
     ui.painter().rect(
         rect,
-        13.,
-        if hover {
-            Color32::from_rgb(26, 49, 94)
-        } else {
-            CARD
-        },
+        radius(13.),
+        if hover { CARD_HOVER } else { CARD },
         Stroke::new(1.0_f32, if hover { BLUE_LIGHT } else { BORDER }),
         StrokeKind::Inside,
     );
     let mark = Rect::from_min_size(pos2(rect.left() + 13., rect.top() + 13.), vec2(62., 50.));
-    ui.painter().rect_filled(mark, 10., accent);
+    ui.painter().rect_filled(mark, radius(10.), accent);
     ui.painter().text(
         mark.center(),
         Align2::CENTER_CENTER,
@@ -979,22 +1076,18 @@ fn matches_event(
 fn hero(ui: &mut Ui, date: NaiveDate, count: usize) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 109.), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, 17., Color32::from_rgb(22, 53, 141));
+    painter.rect_filled(rect, radius(17.), HERO);
     let decor = painter.with_clip_rect(rect.shrink(12.));
     let center = pos2(rect.right() - 40., rect.center().y + 4.);
     for radius in [30., 58., 86., 114.] {
-        decor.circle_stroke(
-            center,
-            radius,
-            Stroke::new(1.2_f32, Color32::from_rgb(47, 79, 177)),
-        );
+        decor.circle_stroke(center, radius, Stroke::new(1.2_f32, HERO_RING));
     }
     decor.line_segment(
         [
             pos2(rect.right() - 43., rect.bottom() - 14.),
             pos2(rect.right() - 43., rect.top() + 14.),
         ],
-        Stroke::new(1.2_f32, Color32::from_rgb(47, 79, 177)),
+        Stroke::new(1.2_f32, HERO_RING),
     );
     painter.rect_filled(
         Rect::from_min_size(pos2(rect.left() + 19., rect.top() + 17.), vec2(29., 3.)),
@@ -1038,17 +1131,13 @@ fn event_row(ui: &mut Ui, event: &Event, now: DateTime<Utc>, current: bool) -> e
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &event.title));
     let active = current || response.hovered();
-    let bg = if active {
-        Color32::from_rgb(26, 49, 94)
-    } else {
-        CARD
-    };
+    let bg = if active { CARD_HOVER } else { CARD };
     let border = if active { BLUE_LIGHT } else { BORDER };
     let is_club = club(event);
     let painter = ui.painter();
     painter.rect(
         rect,
-        12.,
+        radius(12.),
         bg,
         Stroke::new(1.0_f32, border),
         StrokeKind::Inside,
@@ -1149,14 +1238,14 @@ fn live(event: &Event, now: DateTime<Utc>) -> bool {
 }
 
 fn chip(label: impl Into<String>, active: bool) -> Button<'static> {
-    action(label, active).corner_radius(CornerRadius::same(10))
+    action(label, active).corner_radius(corner(10.))
 }
 
 fn action(label: impl Into<String>, primary: bool) -> Button<'static> {
     Button::new(RichText::new(label.into()).size(13.).strong())
         .fill(if primary { BLUE } else { CARD })
         .stroke(Stroke::new(1.0_f32, if primary { BLUE } else { BORDER }))
-        .corner_radius(CornerRadius::same(9))
+        .corner_radius(corner(9.))
 }
 
 fn sport_name(sport: &str) -> &'static str {
